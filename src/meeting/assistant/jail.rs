@@ -292,10 +292,16 @@ mod tests {
     fn a_mise_shim_resolves_to_the_real_binary() {
         let dir = tempfile::tempdir().unwrap();
         let mise = dir.path().join("mise");
-        std::fs::copy("/bin/sh", &mise).unwrap();
+        std::fs::write(&mise, "").expect("create the fake mise executable");
         let shim = dir.path().join("codex");
-        std::os::unix::fs::symlink(&mise, &shim).unwrap();
-        let real = std::fs::canonicalize("/bin/sh").unwrap();
+        std::os::unix::fs::symlink(&mise, &shim).expect("link codex to mise");
+
+        let shell = which::which("sh").expect("the test shell is available");
+        let real = dir.path().join("codex-real");
+        crate::test_support::write_script(&real, &format!("#!{}\nexit 0\n", shell.display()));
+        let real = real
+            .canonicalize()
+            .expect("resolve the fake codex executable");
         let real_s = real.display().to_string();
         let run = move |exe: &Path, args: &[&str]| {
             assert!(exe.ends_with("mise"));
