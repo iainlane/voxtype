@@ -109,9 +109,7 @@ fn history_view_json_is_noninteractive_and_uses_the_same_authoritative_entries()
     assert_eq!(value["enabled"], true);
 }
 
-/// A scratch PATH holding a fake `wl-copy` and `which`, plus fake typing
-/// tools, all of which log their arguments and stdin instead of touching
-/// the real clipboard or keyboard.
+/// Clipboard and typing commands that record arguments and stdin in a log.
 struct FakeTools {
     bin: std::path::PathBuf,
     log: std::path::PathBuf,
@@ -123,9 +121,10 @@ impl FakeTools {
         let bin = root.join("fake-bin");
         std::fs::create_dir_all(&bin).unwrap();
         let log = root.join("fake-tools.log");
+        let shell = which::which("sh").expect("the test shell is available");
         let write = |name: &str, body: &str| {
             let path = bin.join(name);
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::write(&path, format!("#!{}\n{body}\n", shell.display())).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
         write("which", &format!("[ -x \"{}/$1\" ]", bin.display()));
@@ -139,7 +138,7 @@ impl FakeTools {
             .find(|path| path.is_file())
             .unwrap_or_else(|| std::path::PathBuf::from("/bin/cat"));
         for tool in [
-            "wl-copy", "wtype", "dotool", "ydotool", "eitype", "xclip", "xsel",
+            "wl-copy", "pbcopy", "wtype", "dotool", "ydotool", "eitype", "xclip", "xsel",
         ] {
             write(
                 tool,
@@ -199,8 +198,13 @@ fn copy_runs_the_clipboard_command_with_the_entry_text() {
     );
     let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(value["copied"], f.id);
+    let clipboard = if cfg!(target_os = "macos") {
+        "pbcopy"
+    } else {
+        "wl-copy"
+    };
     assert!(
-        tools.log().contains("wl-copy") && tools.log().contains("<Synthetic invoice.>"),
+        tools.log().contains(clipboard) && tools.log().contains("<Synthetic invoice.>"),
         "{}",
         tools.log()
     );
